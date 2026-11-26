@@ -87,6 +87,23 @@ impl DtNode {
         };
         !p.is_null()
     }
+
+    /// The number of strings in the string-list property `name`, or 0 when
+    /// the node lacks it or it is not a string list.
+    fn string_count(&self, name: &CStr) -> usize {
+        // SAFETY: `self.0` is a valid node per the type invariant. With a NULL
+        // output array and size 0 the helper only counts the strings.
+        let n = unsafe {
+            bindings::of_property_read_string_helper(
+                self.0,
+                name.as_char_ptr(),
+                core::ptr::null_mut(),
+                0,
+                0,
+            )
+        };
+        usize::try_from(n).unwrap_or(0)
+    }
 }
 
 impl Drop for DtNode {
@@ -355,6 +372,16 @@ fn node_at_address(base: u64) -> Option<DtNode> {
 }
 
 pub(crate) const SENSOR_COMPATIBLE: &CStr = c"apple,mesa-fingerprint";
+
+const FIRMWARE_NAME_PROP: &CStr = c"firmware-name";
+
+/// Whether the board's sensor node names a signed root key: a second
+/// `firmware-name` entry after the calibration. Read from the node itself,
+/// so it answers before the sensor's SPI device has bound.
+pub(crate) fn sensor_names_root_key() -> bool {
+    DtNode::find_compatible(SENSOR_COMPATIBLE)
+        .is_some_and(|sensor| sensor.string_count(FIRMWARE_NAME_PROP) >= 2)
+}
 
 const SENSOR_NODE_NAME: &CStr = c"mesa@0";
 

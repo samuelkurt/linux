@@ -501,6 +501,39 @@ pub(crate) const T8132: PlatformProfile = PlatformProfile {
     ..T8122
 };
 
+/// A T8132 board that carries J613's Mesa sensor generation (`R3`, 0x3352)
+/// instead of J713's V3: the MacBook Pro 14" M4 (J604). Its device tree puts
+/// the sensor on the same spi2 bus in J613's SPI mode 1, and the board's
+/// factory data holds no FSC2 calibration and no MSRk root key, so its sensor
+/// node names only the calibration. The enclave never answers a nonce session
+/// for this sensor (every wake read times out), so it registers as on J613:
+/// T8132's SoC side, which is J613's, with J613's sensor.
+///
+/// Chosen by [`for_sensor`] from the board's sensor node, not by board name.
+pub(crate) const T8132_R3: PlatformProfile = PlatformProfile {
+    name: "T8132/R3 sensor",
+    sensor: SensorProfile {
+        controller_base: T8132.sensor.controller_base,
+        ..T8122.sensor
+    },
+    nonce_session: false,
+    ..T8132
+};
+
+/// The profile for the sensor the board describes. On T8132 the sensor
+/// generation is a board fact: J713/J715 carry the V3 sensor with its nonce
+/// session and name its signed root key in the sensor node; a sensor node that
+/// names only the calibration is the R3 sensor ([`T8132_R3`]). Every other
+/// profile is returned unchanged: J700 relies on the driver's default root-key
+/// name, so the rule must not apply there.
+fn for_sensor(profile: &'static PlatformProfile, names_root_key: bool) -> &'static PlatformProfile {
+    if core::ptr::eq(profile, &T8132) && !names_root_key {
+        &T8132_R3
+    } else {
+        profile
+    }
+}
+
 /// MacBook Air M5 (J813 and J815). Their ADTs (macOS 27.0 stub firmware) put
 /// the Mesa sensor (`V3`, the J700/J713/J714s generation) on spi2 at
 /// `0x3a5108000`, 8 MHz, chip select 0, with power on the NUB GPIO controller
@@ -654,7 +687,8 @@ pub(crate) fn detect() -> Result<&'static PlatformProfile> {
     if crate::dt::sep_node().is_none() {
         return Err(ENODEV);
     }
-    select(&machine_has, &t6020_profile)
+    let profile = select(&machine_has, &t6020_profile)?;
+    Ok(for_sensor(profile, crate::dt::sensor_names_root_key()))
 }
 
 /// The profile for a machine whose root `compatible` list `has` answers for,
@@ -911,6 +945,31 @@ mod tests {
         assert!(T8132.shmem_capacity == T8122.shmem_capacity);
         assert!(T8132.xart_guard == T8122.xart_guard);
         assert!(core::ptr::eq(T8132.dart_window, T8122.dart_window));
+    }
+
+    #[test]
+    fn t8132_sensor_without_a_root_key_takes_j613s_sensor() {
+        let r3 = for_sensor(&T8132, false);
+        assert!(core::ptr::eq(r3, &T8132_R3));
+        assert!(!r3.nonce_session);
+        assert!(r3.sensor.mode == T8122.sensor.mode);
+        assert!(r3.sensor.expected_id == T8122.sensor.expected_id);
+        assert!(r3.sensor.controller_base == T8132.sensor.controller_base);
+        // Everything else is T8132's SoC side.
+        assert!(r3.wide_dma_mask && r3.persistent_enrol);
+        assert!(r3.xart_guard == T8132.xart_guard);
+        assert!(r3.shmem_capacity == T8132.shmem_capacity);
+        assert!(core::ptr::eq(r3.dart_window, T8132.dart_window));
+        assert!(core::ptr::eq(for_sensor(&T8132, true), &T8132));
+    }
+
+    #[test]
+    fn the_sensor_rule_leaves_other_profiles_alone() {
+        // J700 names no root key and relies on the default name.
+        for profile in [&T8140, &T8122, &T6040, &T8142] {
+            assert!(core::ptr::eq(for_sensor(profile, false), profile));
+            assert!(core::ptr::eq(for_sensor(profile, true), profile));
+        }
     }
 }
 
