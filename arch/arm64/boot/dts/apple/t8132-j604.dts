@@ -339,9 +339,11 @@
 	spi-cpha;
 	/*
 	 * Per-device factory data from this Mac's own iBoot system container:
-	 * the calibration, and the signed root key the nonce session loads.
+	 * the calibration only. Like J613's sensor, this one has no nonce
+	 * session and the factory data holds no MSRk root key, so no root key
+	 * is named; apple_sep picks the R3 sensor's registration from that.
 	 */
-	firmware-name = "apple/mesacal-j604.bin", "apple/msrk-j604.bin";
+	firmware-name = "apple/mesacal-j604.bin";
 };
 
 #include "hwmon-common.dtsi"
